@@ -6,21 +6,21 @@ A Node.js backend that receives Instagram Reel URLs, analyzes the video's visual
 
 ## Features
 
-- 📹 **Video Download**: Downloads Instagram Reels using `yt-dlp`
+- 📹 **Video Download**: Downloads Instagram Reels using RapidAPI
 - 🤖 **AI Analysis**: Uses Google Gemini 1.5 Flash for multimodal video analysis
 - 📝 **Script Generation**: Creates production-ready scripts with visual cues
 - 💬 **ManyChat Integration**: Sends generated scripts directly to users
 - 🔒 **Security**: API token authentication, rate limiting, and input validation
-- 🐳 **Docker Ready**: Production Dockerfile included
+- 🐳 **Docker Ready**: Lightweight production Dockerfile included
 
 ## Quick Start
 
 ### Prerequisites
 
 - Node.js 18+
-- Python 3 + pip (for yt-dlp)
-- FFmpeg
+- RapidAPI Key (for Instagram video downloads)
 - Google Gemini API key
+- ManyChat API key
 
 ### Installation
 
@@ -41,10 +41,32 @@ cp .env.example .env
 Edit `.env` with your credentials:
 
 ```env
+# Security
 API_SECRET=your_secure_random_token
+
+# Google Gemini API
 GEMINI_API_KEY=your_gemini_api_key
+
+# ManyChat Integration
 MANYCHAT_API_KEY=your_manychat_api_key
+
+# RapidAPI - Instagram Downloader
+RAPIDAPI_KEY=your_rapidapi_key
+RAPIDAPI_HOST=instagram-downloader-download-instagram-videos-stories.p.rapidapi.com
+
+# File Processing (optional)
+MAX_FILE_SIZE_MB=50
+DOWNLOAD_TIMEOUT_MS=30000
 ```
+
+### Getting Your RapidAPI Key
+
+1. Go to [RapidAPI](https://rapidapi.com/)
+2. Create an account or sign in
+3. Search for "Instagram Downloader" APIs
+4. Subscribe to an API (many have free tiers)
+5. Copy your `X-RapidAPI-Key` from the API dashboard
+6. Note the `X-RapidAPI-Host` value for your chosen API
 
 ### Running Locally
 
@@ -134,6 +156,20 @@ Health check endpoint.
         └── validators.js
 ```
 
+## Environment Variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `PORT` | No | Server port (default: 3000) |
+| `NODE_ENV` | No | Environment (development/production) |
+| `API_SECRET` | Yes | Secret token for API authentication |
+| `GEMINI_API_KEY` | Yes | Google Gemini API key |
+| `MANYCHAT_API_KEY` | Yes | ManyChat API key for sending messages |
+| `RAPIDAPI_KEY` | Yes | RapidAPI subscription key |
+| `RAPIDAPI_HOST` | No | RapidAPI host (has default value) |
+| `MAX_FILE_SIZE_MB` | No | Maximum video file size (default: 50) |
+| `DOWNLOAD_TIMEOUT_MS` | No | Download timeout in ms (default: 30000) |
+
 ## Deployment
 
 ### Render.com
@@ -141,7 +177,12 @@ Health check endpoint.
 1. Create a new Web Service
 2. Connect your GitHub repository
 3. Set build command: (leave default for Docker)
-4. Add environment variables
+4. Add environment variables:
+   - `API_SECRET`
+   - `GEMINI_API_KEY`
+   - `MANYCHAT_API_KEY`
+   - `RAPIDAPI_KEY`
+   - `RAPIDAPI_HOST`
 5. Deploy!
 
 ### Railway.app
@@ -165,20 +206,46 @@ Health check endpoint.
 - Use a strong, random API secret
 - Rate limiting is configured (100 requests per 15 minutes)
 - Input validation prevents invalid URLs
+- All API keys are stored as environment variables
 
 ## Troubleshooting
 
-**"I couldn't access that video"**
+### "I couldn't access that video"
 - Ensure the Instagram account is public
 - Check if the URL is a valid Reel link
+- Verify your RapidAPI key is valid and has remaining quota
 
-**"Server is busy"**
+### "Server is busy"
 - You've hit Gemini API rate limits
 - Wait 1 minute and try again
 
-**"Download timeout"**
+### "Download timeout"
 - Video may be too large
 - Try with a shorter Reel
+- Check your internet connection
+
+### "Invalid RapidAPI key"
+- Verify your RAPIDAPI_KEY in environment variables
+- Check if your RapidAPI subscription is active
+- Ensure you haven't exceeded the API quota
+
+### "Unable to extract video URL"
+- The RapidAPI response format may have changed
+- Check the console logs for the actual response structure
+- Update the `extractVideoUrl` function if needed
+
+## API Response Structure
+
+The video service includes a robust `extractVideoUrl` function that handles multiple common response formats from RapidAPI Instagram downloaders:
+
+- `data.media`
+- `data.url`
+- `data.download_link`
+- `data.video_url`
+- Array responses: `data[0].url`
+- Nested responses: `data.data.url`
+
+If your API returns a different structure, check the console logs and update the extraction logic accordingly.
 
 ## License
 

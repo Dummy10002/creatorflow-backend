@@ -8,7 +8,13 @@
     "dev": "node --watch src/app.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": ["ai", "gemini", "instagram", "reels", "script-generator"],
+  "keywords": [
+    "ai",
+    "gemini",
+    "instagram",
+    "reels",
+    "script-generator"
+  ],
   "author": "",
   "license": "ISC",
   "dependencies": {
@@ -18,7 +24,6 @@
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "express-rate-limit": "^7.5.0",
-    "helmet": "^8.0.0",
-    "yt-dlp-exec": "^1.0.2"
+    "helmet": "^8.0.0"
   }
 }

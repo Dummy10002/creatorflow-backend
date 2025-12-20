@@ -1,22 +1,28 @@
 /**
  * Video Service
  * 
- * Handles video downloading from Instagram using yt-dlp
+ * Handles video downloading from Instagram using RapidAPI
  * 
  * Dependencies:
- * - yt-dlp-exec: Node.js wrapper for yt-dlp
- * - yt-dlp must be installed on the system (handled by Dockerfile)
+ * - axios: For HTTP requests to RapidAPI and downloading video streams
+ * 
+ * Environment Variables Required:
+ * - RAPIDAPI_KEY: Your RapidAPI subscription key
+ * - RAPIDAPI_HOST: The RapidAPI host for Instagram downloader
  */
 
-const ytDlp = require('yt-dlp-exec');
+const axios = require('axios');
 const path = require('path');
 const fs = require('fs');
-const { v4: uuidv4 } = require('crypto');
 
 // Configuration
 const DOWNLOADS_DIR = path.join(__dirname, '..', '..', 'downloads');
 const MAX_FILE_SIZE_MB = parseInt(process.env.MAX_FILE_SIZE_MB) || 50;
 const DOWNLOAD_TIMEOUT_MS = parseInt(process.env.DOWNLOAD_TIMEOUT_MS) || 30000;
+
+// RapidAPI Configuration
+const RAPIDAPI_KEY = process.env.RAPIDAPI_KEY;
+const RAPIDAPI_HOST = process.env.RAPIDAPI_HOST || 'instagram-downloader-download-instagram-videos-stories.p.rapidapi.com';
 
 /**
  * Generate a unique filename for the downloaded video
@@ -29,13 +35,83 @@ function generateUniqueFilename() {
 }
 
 /**
- * Download a video from Instagram
+ * Extract the direct video URL from RapidAPI response
+ * 
+ * Different APIs may return the URL in different fields.
+ * This function checks multiple possible locations.
+ * 
+ * @param {object} data - The API response data
+ * @returns {string|null} - The direct video URL or null if not found
+ */
+function extractVideoUrl(data) {
+    // Try different possible response structures
+    // Adjust these based on your specific RapidAPI endpoint's response format
+    
+    // Common patterns in Instagram downloader APIs:
+    if (data.media) {
+        return data.media;
+    }
+    
+    if (data.url) {
+        return data.url;
+    }
+    
+    if (data.download_link) {
+        return data.download_link;
+    }
+    
+    if (data.video_url) {
+        return data.video_url;
+    }
+    
+    // If response is an array (some APIs return array of media)
+    if (Array.isArray(data) && data.length > 0) {
+        const firstItem = data[0];
+        return firstItem.url || firstItem.media || firstItem.download_link || firstItem.video_url;
+    }
+    
+    // Check nested data structure
+    if (data.data) {
+        if (typeof data.data === 'string') {
+            return data.data;
+        }
+        if (data.data.url) {
+            return data.data.url;
+        }
+        if (data.data.video_url) {
+            return data.data.video_url;
+        }
+        if (Array.isArray(data.data) && data.data.length > 0) {
+            return data.data[0].url || data.data[0].video_url;
+        }
+    }
+    
+    // Check result field
+    if (data.result) {
+        if (typeof data.result === 'string') {
+            return data.result;
+        }
+        if (data.result.url) {
+            return data.result.url;
+        }
+    }
+    
+    return null;
+}
+
+/**
+ * Download a video from Instagram using RapidAPI
  * 
  * @param {string} reelUrl - The Instagram Reel URL
  * @returns {Promise<string>} - Path to the downloaded video file
  * @throws {Error} - If download fails
  */
 async function downloadVideo(reelUrl) {
+    // Validate RapidAPI credentials
+    if (!RAPIDAPI_KEY) {
+        throw new Error('Download failed: RAPIDAPI_KEY environment variable is not set');
+    }
+
     // Ensure downloads directory exists
     if (!fs.existsSync(DOWNLOADS_DIR)) {
         fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
@@ -48,37 +124,74 @@ async function downloadVideo(reelUrl) {
     console.log(`📁 Output path: ${outputPath}`);
 
     try {
-        // Create a promise that rejects after timeout
-        const timeoutPromise = new Promise((_, reject) => {
-            setTimeout(() => {
-                reject(new Error(`Download timeout: exceeded ${DOWNLOAD_TIMEOUT_MS}ms`));
-            }, DOWNLOAD_TIMEOUT_MS);
+        // ==================================================================
+        // STEP 1: Get the direct video URL from RapidAPI
+        // ==================================================================
+        console.log('🔗 Fetching video URL from RapidAPI...');
+        
+        const apiResponse = await axios.get(
+            'https://instagram-downloader-download-instagram-videos-stories.p.rapidapi.com/index',
+            {
+                params: { url: reelUrl },
+                headers: {
+                    'x-rapidapi-key': RAPIDAPI_KEY,
+                    'x-rapidapi-host': RAPIDAPI_HOST
+                },
+                timeout: DOWNLOAD_TIMEOUT_MS
+            }
+        );
+
+        // Extract the video URL from response
+        const videoUrl = extractVideoUrl(apiResponse.data);
+
+        if (!videoUrl) {
+            console.error('❌ API Response structure:', JSON.stringify(apiResponse.data, null, 2));
+            throw new Error('Download failed: Unable to extract video URL from API response. Check the API response structure.');
+        }
+
+        console.log(`✅ Got video URL: ${videoUrl.substring(0, 80)}...`);
+
+        // ==================================================================
+        // STEP 2: Download the video file as a stream
+        // ==================================================================
+        console.log('⬇️  Downloading video file...');
+
+        const videoResponse = await axios({
+            method: 'GET',
+            url: videoUrl,
+            responseType: 'stream',
+            timeout: DOWNLOAD_TIMEOUT_MS,
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            }
         });
 
-        // yt-dlp download options
-        const downloadOptions = {
-            output: outputPath,
-            format: 'best[ext=mp4]/best',
-            maxFilesize: `${MAX_FILE_SIZE_MB}M`,
-            noPlaylist: true,
-            noWarnings: true,
-            quiet: true,
-            // Instagram-specific options
-            addHeader: [
-                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-            ],
-            // Retry options
-            retries: 3,
-            fragmentRetries: 3,
-        };
+        // Create write stream and pipe the video data
+        const writer = fs.createWriteStream(outputPath);
 
-        // Race between download and timeout
-        await Promise.race([
-            ytDlp(reelUrl, downloadOptions),
-            timeoutPromise
-        ]);
+        await new Promise((resolve, reject) => {
+            videoResponse.data.pipe(writer);
+            
+            let error = null;
+            
+            writer.on('error', (err) => {
+                error = err;
+                writer.close();
+                reject(err);
+            });
+            
+            writer.on('close', () => {
+                if (!error) {
+                    resolve();
+                }
+            });
+        });
 
-        // Verify the file was downloaded
+        // ==================================================================
+        // STEP 3: Verify the downloaded file
+        // ==================================================================
+
+        // Check if file exists
         if (!fs.existsSync(outputPath)) {
             throw new Error('Download failed: Video file not created');
         }
@@ -88,11 +201,17 @@ async function downloadVideo(reelUrl) {
         const fileSizeMB = stats.size / (1024 * 1024);
         console.log(`📊 Downloaded file size: ${fileSizeMB.toFixed(2)} MB`);
 
+        if (stats.size === 0) {
+            fs.unlinkSync(outputPath);
+            throw new Error('Download failed: Downloaded file is empty');
+        }
+
         if (fileSizeMB > MAX_FILE_SIZE_MB) {
             fs.unlinkSync(outputPath);
             throw new Error(`File too large: ${fileSizeMB.toFixed(2)}MB exceeds ${MAX_FILE_SIZE_MB}MB limit`);
         }
 
+        console.log(`✅ Video downloaded successfully: ${outputPath}`);
         return outputPath;
 
     } catch (error) {
@@ -105,15 +224,39 @@ async function downloadVideo(reelUrl) {
             }
         }
 
-        // Provide more helpful error messages
-        if (error.message.includes('Private')) {
-            throw new Error('Download failed: This appears to be a private account');
+        // Handle specific error types
+        if (error.response) {
+            // RapidAPI returned an error response
+            const status = error.response.status;
+            const data = error.response.data;
+
+            if (status === 401 || status === 403) {
+                throw new Error('Download failed: Invalid RapidAPI key or subscription expired');
+            }
+            if (status === 429) {
+                throw new Error('Download failed: API rate limit exceeded. Please try again later');
+            }
+            if (status === 404) {
+                throw new Error('Download failed: Video not found. Please check the URL');
+            }
+            if (status === 500) {
+                throw new Error('Download failed: RapidAPI server error. Please try again');
+            }
+            
+            throw new Error(`Download failed: API returned status ${status} - ${JSON.stringify(data)}`);
         }
-        if (error.message.includes('404') || error.message.includes('not found')) {
-            throw new Error('Download failed: Video not found. Please check the URL');
+
+        if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+            throw new Error(`Download timeout: exceeded ${DOWNLOAD_TIMEOUT_MS}ms`);
         }
-        if (error.message.includes('login')) {
-            throw new Error('Download failed: This video requires login to access');
+
+        if (error.code === 'ENOTFOUND') {
+            throw new Error('Download failed: Unable to reach RapidAPI. Check your internet connection');
+        }
+
+        // Re-throw with context if it's already our error
+        if (error.message.startsWith('Download failed')) {
+            throw error;
         }
 
         throw new Error(`Download failed: ${error.message}`);
@@ -121,19 +264,33 @@ async function downloadVideo(reelUrl) {
 }
 
 /**
- * Get video metadata without downloading
+ * Get video metadata from Instagram
+ * 
+ * Note: This functionality may be limited with RapidAPI compared to yt-dlp.
+ * The API may not provide detailed metadata.
  * 
  * @param {string} reelUrl - The Instagram Reel URL
  * @returns {Promise<object>} - Video metadata
  */
 async function getVideoInfo(reelUrl) {
+    if (!RAPIDAPI_KEY) {
+        throw new Error('RAPIDAPI_KEY environment variable is not set');
+    }
+
     try {
-        const info = await ytDlp(reelUrl, {
-            dumpSingleJson: true,
-            noWarnings: true,
-            quiet: true,
-        });
-        return info;
+        const response = await axios.get(
+            'https://instagram-downloader-download-instagram-videos-stories.p.rapidapi.com/index',
+            {
+                params: { url: reelUrl },
+                headers: {
+                    'x-rapidapi-key': RAPIDAPI_KEY,
+                    'x-rapidapi-host': RAPIDAPI_HOST
+                },
+                timeout: DOWNLOAD_TIMEOUT_MS
+            }
+        );
+
+        return response.data;
     } catch (error) {
         throw new Error(`Failed to get video info: ${error.message}`);
     }

@@ -95,12 +95,16 @@ exports.handleGenerate = async (req, res) => {
         try {
             let errorMessage = 'Sorry, something went wrong while generating your script.';
             
-            if (error.message.includes('download')) {
+            if (error.message.includes('download') || error.message.includes('Download')) {
                 errorMessage = "I couldn't access that video. Is the account public? Please try with a different Reel.";
-            } else if (error.message.includes('rate limit') || error.message.includes('quota')) {
+            } else if (error.message.includes('RapidAPI key') || error.message.includes('subscription')) {
+                errorMessage = "There's a configuration issue with the video downloader. Please contact support.";
+            } else if (error.message.includes('rate limit') || error.message.includes('quota') || error.message.includes('429')) {
                 errorMessage = 'The server is busy right now. Please try again in 1 minute!';
             } else if (error.message.includes('timeout')) {
                 errorMessage = 'The video took too long to process. Please try with a shorter Reel.';
+            } else if (error.message.includes('Video not found') || error.message.includes('404')) {
+                errorMessage = "I couldn't find that video. Please check the URL and try again.";
             }
 
             await sendToManyChat(user_id, errorMessage);
