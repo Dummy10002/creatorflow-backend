@@ -1,14 +1,14 @@
 /**
  * Video Service
  * 
- * Handles video downloading from Instagram using RapidAPI
+ * Handles video downloading from Instagram using RapidAPI (instagram120)
  * 
  * Dependencies:
  * - axios: For HTTP requests to RapidAPI and downloading video streams
  * 
  * Environment Variables Required:
  * - RAPIDAPI_KEY: Your RapidAPI subscription key
- * - RAPIDAPI_HOST: The RapidAPI host for Instagram downloader
+ * - RAPIDAPI_HOST: The RapidAPI host (instagram120.p.rapidapi.com)
  */
 
 const axios = require('axios');
@@ -18,11 +18,11 @@ const fs = require('fs');
 // Configuration
 const DOWNLOADS_DIR = path.join(__dirname, '..', '..', 'downloads');
 const MAX_FILE_SIZE_MB = parseInt(process.env.MAX_FILE_SIZE_MB) || 50;
-const DOWNLOAD_TIMEOUT_MS = parseInt(process.env.DOWNLOAD_TIMEOUT_MS) || 30000;
+const DOWNLOAD_TIMEOUT_MS = parseInt(process.env.DOWNLOAD_TIMEOUT_MS) || 60000; // Increased timeout
 
-// RapidAPI Configuration
+// RapidAPI Configuration - Using instagram120 API
 const RAPIDAPI_KEY = process.env.RAPIDAPI_KEY;
-const RAPIDAPI_HOST = process.env.RAPIDAPI_HOST || 'instagram-downloader-download-instagram-videos-stories.p.rapidapi.com';
+const RAPIDAPI_HOST = process.env.RAPIDAPI_HOST || 'instagram120.p.rapidapi.com';
 
 /**
  * Generate a unique filename for the downloaded video
@@ -35,72 +35,101 @@ function generateUniqueFilename() {
 }
 
 /**
- * Extract the direct video URL from RapidAPI response
+ * Extract the direct video URL from instagram120 API response
  * 
- * Different APIs may return the URL in different fields.
- * This function checks multiple possible locations.
+ * The instagram120 API returns data in various structures depending on media type
  * 
  * @param {object} data - The API response data
  * @returns {string|null} - The direct video URL or null if not found
  */
 function extractVideoUrl(data) {
-    // Try different possible response structures
-    // Adjust these based on your specific RapidAPI endpoint's response format
+    console.log('🔍 Parsing API response...');
     
-    // Common patterns in Instagram downloader APIs:
-    if (data.media) {
-        return data.media;
-    }
-    
-    if (data.url) {
-        return data.url;
-    }
-    
-    if (data.download_link) {
-        return data.download_link;
-    }
-    
-    if (data.video_url) {
-        return data.video_url;
-    }
-    
-    // If response is an array (some APIs return array of media)
-    if (Array.isArray(data) && data.length > 0) {
-        const firstItem = data[0];
-        return firstItem.url || firstItem.media || firstItem.download_link || firstItem.video_url;
-    }
-    
-    // Check nested data structure
-    if (data.data) {
-        if (typeof data.data === 'string') {
-            return data.data;
+    try {
+        // If data has a direct video_url
+        if (data.video_url) {
+            return data.video_url;
         }
-        if (data.data.url) {
-            return data.data.url;
+
+        // If data has a media array (carousel or single post)
+        if (data.media && Array.isArray(data.media)) {
+            for (const item of data.media) {
+                if (item.video_url) {
+                    return item.video_url;
+                }
+                if (item.url && item.type === 'video') {
+                    return item.url;
+                }
+            }
         }
-        if (data.data.video_url) {
-            return data.data.video_url;
+
+        // If data has a direct URL field
+        if (data.url) {
+            return data.url;
         }
-        if (Array.isArray(data.data) && data.data.length > 0) {
-            return data.data[0].url || data.data[0].video_url;
+
+        // Check for download_url
+        if (data.download_url) {
+            return data.download_url;
         }
+
+        // Check for video field directly
+        if (data.video) {
+            if (typeof data.video === 'string') {
+                return data.video;
+            }
+            if (data.video.url) {
+                return data.video.url;
+            }
+        }
+
+        // Check nested data structure
+        if (data.data) {
+            if (data.data.video_url) {
+                return data.data.video_url;
+            }
+            if (data.data.url) {
+                return data.data.url;
+            }
+            if (Array.isArray(data.data)) {
+                for (const item of data.data) {
+                    if (item.video_url) {
+                        return item.video_url;
+                    }
+                }
+            }
+        }
+
+        // Check result field
+        if (data.result) {
+            if (data.result.video_url) {
+                return data.result.video_url;
+            }
+            if (data.result.url) {
+                return data.result.url;
+            }
+        }
+
+        // Check items array (common in Instagram API responses)
+        if (data.items && Array.isArray(data.items) && data.items.length > 0) {
+            const item = data.items[0];
+            if (item.video_url) {
+                return item.video_url;
+            }
+            if (item.video_versions && item.video_versions.length > 0) {
+                return item.video_versions[0].url;
+            }
+        }
+
+        return null;
+    } catch (error) {
+        console.error('Error parsing response:', error.message);
+        return null;
     }
-    
-    // Check result field
-    if (data.result) {
-        if (typeof data.result === 'string') {
-            return data.result;
-        }
-        if (data.result.url) {
-            return data.result.url;
-        }
-    }
-    
-    return null;
 }
 
 /**
- * Download a video from Instagram using RapidAPI
+ * Download a video from Instagram using RapidAPI (instagram120)
  * 
  * @param {string} reelUrl - The Instagram Reel URL
  * @returns {Promise<string>} - Path to the downloaded video file
@@ -122,34 +151,45 @@ async function downloadVideo(reelUrl) {
 
     console.log(`📥 Starting download: ${reelUrl}`);
     console.log(`📁 Output path: ${outputPath}`);
+    console.log(`🔗 Using RapidAPI host: ${RAPIDAPI_HOST}`);
 
     try {
         // ==================================================================
-        // STEP 1: Get the direct video URL from RapidAPI
+        // STEP 1: Get the direct video URL from RapidAPI (instagram120)
         // ==================================================================
         console.log('🔗 Fetching video URL from RapidAPI...');
         
-        const apiResponse = await axios.get(
-            'https://instagram-downloader-download-instagram-videos-stories.p.rapidapi.com/index',
-            {
-                params: { url: reelUrl },
-                headers: {
-                    'x-rapidapi-key': RAPIDAPI_KEY,
-                    'x-rapidapi-host': RAPIDAPI_HOST
-                },
-                timeout: DOWNLOAD_TIMEOUT_MS
-            }
-        );
+        // Using the /api/instagram/links endpoint for instagram120
+        const apiResponse = await axios({
+            method: 'POST',
+            url: `https://${RAPIDAPI_HOST}/api/instagram/links`,
+            headers: {
+                'Content-Type': 'application/json',
+                'x-rapidapi-key': RAPIDAPI_KEY,
+                'x-rapidapi-host': RAPIDAPI_HOST
+            },
+            data: {
+                url: reelUrl
+            },
+            timeout: DOWNLOAD_TIMEOUT_MS
+        });
+
+        console.log('📄 API Response status:', apiResponse.status);
+        console.log('📄 API Response data keys:', Object.keys(apiResponse.data || {}));
+
+        // Log full response for debugging (truncated)
+        const responseStr = JSON.stringify(apiResponse.data, null, 2);
+        console.log('📄 API Response (first 500 chars):', responseStr.substring(0, 500));
 
         // Extract the video URL from response
         const videoUrl = extractVideoUrl(apiResponse.data);
 
         if (!videoUrl) {
-            console.error('❌ API Response structure:', JSON.stringify(apiResponse.data, null, 2));
-            throw new Error('Download failed: Unable to extract video URL from API response. Check the API response structure.');
+            console.error('❌ Full API Response:', JSON.stringify(apiResponse.data, null, 2));
+            throw new Error('Download failed: Unable to extract video URL from API response. The post might not be a video or the API response format changed.');
         }
 
-        console.log(`✅ Got video URL: ${videoUrl.substring(0, 80)}...`);
+        console.log(`✅ Got video URL: ${videoUrl.substring(0, 100)}...`);
 
         // ==================================================================
         // STEP 2: Download the video file as a stream
@@ -162,8 +202,11 @@ async function downloadVideo(reelUrl) {
             responseType: 'stream',
             timeout: DOWNLOAD_TIMEOUT_MS,
             headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-            }
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': '*/*',
+                'Accept-Encoding': 'gzip, deflate, br'
+            },
+            maxRedirects: 5
         });
 
         // Create write stream and pipe the video data
@@ -230,6 +273,9 @@ async function downloadVideo(reelUrl) {
             const status = error.response.status;
             const data = error.response.data;
 
+            console.error(`❌ API Error Status: ${status}`);
+            console.error(`❌ API Error Data:`, JSON.stringify(data, null, 2));
+
             if (status === 401 || status === 403) {
                 throw new Error('Download failed: Invalid RapidAPI key or subscription expired');
             }
@@ -266,9 +312,6 @@ async function downloadVideo(reelUrl) {
 /**
  * Get video metadata from Instagram
  * 
- * Note: This functionality may be limited with RapidAPI compared to yt-dlp.
- * The API may not provide detailed metadata.
- * 
  * @param {string} reelUrl - The Instagram Reel URL
  * @returns {Promise<object>} - Video metadata
  */
@@ -278,17 +321,19 @@ async function getVideoInfo(reelUrl) {
     }
 
     try {
-        const response = await axios.get(
-            'https://instagram-downloader-download-instagram-videos-stories.p.rapidapi.com/index',
-            {
-                params: { url: reelUrl },
-                headers: {
-                    'x-rapidapi-key': RAPIDAPI_KEY,
-                    'x-rapidapi-host': RAPIDAPI_HOST
-                },
-                timeout: DOWNLOAD_TIMEOUT_MS
-            }
-        );
+        const response = await axios({
+            method: 'POST',
+            url: `https://${RAPIDAPI_HOST}/api/instagram/links`,
+            headers: {
+                'Content-Type': 'application/json',
+                'x-rapidapi-key': RAPIDAPI_KEY,
+                'x-rapidapi-host': RAPIDAPI_HOST
+            },
+            data: {
+                url: reelUrl
+            },
+            timeout: DOWNLOAD_TIMEOUT_MS
+        });
 
         return response.data;
     } catch (error) {
