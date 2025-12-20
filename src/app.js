@@ -20,22 +20,33 @@ const fs = require('fs');
 // STARTUP VALIDATION - Check required environment variables
 // =============================================================================
 
+console.log('🔍 Checking environment variables...');
+
 const requiredEnvVars = [
     { key: 'RAPIDAPI_KEY', description: 'RapidAPI key for Instagram video downloads' },
     { key: 'API_SECRET', description: 'API authentication secret' },
     { key: 'GEMINI_API_KEY', description: 'Google Gemini API key' }
 ];
 
+// Debug: Show which env vars are present (without revealing values)
+requiredEnvVars.forEach(v => {
+    const isSet = !!process.env[v.key];
+    console.log(`   ${isSet ? '✅' : '❌'} ${v.key}: ${isSet ? 'SET' : 'MISSING'}`);
+});
+
 const missingVars = requiredEnvVars.filter(v => !process.env[v.key]);
 
 if (missingVars.length > 0) {
-    console.error('❌ STARTUP ERROR: Missing required environment variables:');
+    console.error('\n❌ STARTUP ERROR: Missing required environment variables:');
     missingVars.forEach(v => {
         console.error(`   - ${v.key}: ${v.description}`);
     });
-    console.error('\nPlease add these to your .env file or environment configuration.');
+    console.error('\n📝 On Render.com: Go to Dashboard → Your Service → Environment → Add Variables');
+    console.error('📝 Locally: Add to your .env file\n');
     process.exit(1);
 }
+
+console.log('✅ All required environment variables are set!\n');
 
 // Import routes
 const scriptRoutes = require('./routes/script.routes');
