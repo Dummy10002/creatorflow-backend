@@ -37,90 +37,81 @@ function generateUniqueFilename() {
 /**
  * Extract the direct video URL from instagram120 API response
  * 
- * The instagram120 API returns data in various structures depending on media type
+ * The API returns an array of media items, each with:
+ * - urls: array of {url, name, extension}
+ * - meta: {title, sourceUrl}
+ * - pictureUrl
  * 
- * @param {object} data - The API response data
+ * We need to find items with MP4 extension
+ * 
+ * @param {object|array} data - The API response data
  * @returns {string|null} - The direct video URL or null if not found
  */
 function extractVideoUrl(data) {
     console.log('🔍 Parsing API response...');
     
+    const API_BASE = `https://${RAPIDAPI_HOST}`;
+    
     try {
-        // If data has a direct video_url
-        if (data.video_url) {
-            return data.video_url;
-        }
-
-        // If data has a media array (carousel or single post)
-        if (data.media && Array.isArray(data.media)) {
-            for (const item of data.media) {
-                if (item.video_url) {
-                    return item.video_url;
-                }
-                if (item.url && item.type === 'video') {
-                    return item.url;
-                }
-            }
-        }
-
-        // If data has a direct URL field
-        if (data.url) {
-            return data.url;
-        }
-
-        // Check for download_url
-        if (data.download_url) {
-            return data.download_url;
-        }
-
-        // Check for video field directly
-        if (data.video) {
-            if (typeof data.video === 'string') {
-                return data.video;
-            }
-            if (data.video.url) {
-                return data.video.url;
-            }
-        }
-
-        // Check nested data structure
-        if (data.data) {
-            if (data.data.video_url) {
-                return data.data.video_url;
-            }
-            if (data.data.url) {
-                return data.data.url;
-            }
+        // The API returns an array of media items
+        let items = data;
+        
+        // If data is not an array, check if it has an array property
+        if (!Array.isArray(data)) {
             if (Array.isArray(data.data)) {
-                for (const item of data.data) {
-                    if (item.video_url) {
-                        return item.video_url;
+                items = data.data;
+            } else if (Array.isArray(data.result)) {
+                items = data.result;
+            } else if (Array.isArray(data.items)) {
+                items = data.items;
+            } else {
+                console.log('❌ Response is not an array:', typeof data);
+                return null;
+            }
+        }
+        
+        console.log(`📋 Found ${items.length} media items`);
+        
+        // Look through each item for MP4 video
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            
+            // Check if item has urls array
+            if (item.urls && Array.isArray(item.urls)) {
+                for (const urlObj of item.urls) {
+                    // Look for MP4 files
+                    if (urlObj.extension === 'mp4' || urlObj.name === 'MP4') {
+                        let videoUrl = urlObj.url;
+                        
+                        // If URL is relative (starts with /), prepend API base
+                        if (videoUrl.startsWith('/')) {
+                            videoUrl = API_BASE + videoUrl;
+                        }
+                        
+                        console.log(`✅ Found MP4 video in item ${i}`);
+                        return videoUrl;
                     }
                 }
             }
-        }
-
-        // Check result field
-        if (data.result) {
-            if (data.result.video_url) {
-                return data.result.video_url;
-            }
-            if (data.result.url) {
-                return data.result.url;
-            }
-        }
-
-        // Check items array (common in Instagram API responses)
-        if (data.items && Array.isArray(data.items) && data.items.length > 0) {
-            const item = data.items[0];
+            
+            // Also check for direct video_url field
             if (item.video_url) {
-                return item.video_url;
-            }
-            if (item.video_versions && item.video_versions.length > 0) {
-                return item.video_versions[0].url;
+                let videoUrl = item.video_url;
+                if (videoUrl.startsWith('/')) {
+                    videoUrl = API_BASE + videoUrl;
+                }
+                return videoUrl;
             }
         }
-
+        
+        // If no MP4 found, log available extensions
+        console.log('❌ No MP4 video found. Available media:');
+        for (const item of items) {
+            if (item.urls) {
+                item.urls.forEach(u => console.log(`   - ${u.name} (${u.extension})`));
+            }
+        }
+        
         return null;
     } catch (error) {
         console.error('Error parsing response:', error.message);
